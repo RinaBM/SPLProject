@@ -1,0 +1,68 @@
+buy_amount := 0.0;
+sell_amount := 0.0;
+
+HandleBuy := proc(outF, prod, amt, prc) is
+	local hash := '#';
+	local writing := hash & hash & hash & " BUY " & prod & " " & hash & hash & hash & "\n";
+	io.write(outF, writing);
+	local n := tonumber(amt) * tonumber(prc);
+	writing := tostring(n) & "\n";
+	io.write(outF, writing);
+    
+	buy_amount := buy_amount + n;
+end;
+
+HandleSell := proc(outF, prod, amt, prc) is
+	local n := tonumber(amt) * tonumber(prc);
+	local writing := "$$$ CELL " & prod & " $$$ \n";
+	io.write(outF, writing);
+	writing := tostring(n) & "\n";
+	io.write(outF, writing);
+    
+	sell_amount := sell_amount + n;
+end;
+
+local path := io.read();
+
+local parts := path split "\\";
+local folder_name := parts[size(parts)];
+local full_filename := folder_name & ".asm";
+
+local outF := io.open(full_filename, "w");
+
+local files := os.iterate(path);
+for fn in files do
+	if ".vm" atendof fn then
+		local path_parts := fn split "/"; 
+		local short_fn := path_parts[size(path_parts)]; 
+		local temp_name := strings.sub(short_fn, 1, size(short_fn) - 3) & "\n";
+		io.write(outF, temp_name);
+        
+		for line in io.lines(fn) do
+			local words := line split " ";
+			if size(words) >= 4 then
+				local cmd := lower(words[1]);
+				local prod := words[2];
+				local amt := words[3];
+				local prc := words[4];
+                
+				if cmd == "buy" then
+					HandleBuy(outF, prod, amt, prc);
+				elif cmd == "cell" then
+					HandleSell(outF, prod, amt, prc);
+				fi;
+			fi;
+		od;
+	fi;
+od; 
+
+local writing := "TOTAL BUY: " & tostring(buy_amount) & "\n";
+io.write(outF, writing);
+
+writing := "TOTAL CELL: " & tostring(sell_amount) & "\n";
+io.write(outF, writing);
+
+print("TOTAL BUY: " & tostring(buy_amount));
+print("TOTAL CELL: " & tostring(sell_amount));
+
+io.close(outF);

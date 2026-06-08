@@ -1,0 +1,520 @@
+# =====================================
+# Full VM Translator - Project 08
+# Based on the working Project 07 code
+# =====================================
+
+local labelCounter := 0;
+local callCounter := 0;
+local currentFunction := "";
+local nl := "\n";
+
+# =====================================
+# Helper: write one ASM line
+# =====================================
+
+WriteLine := proc(outF, text) is
+io.write(outF, text & nl);
+end;
+
+# =====================================
+# Stack Helpers
+# =====================================
+
+WritePushD := proc(outF) is
+WriteLine(outF, "@SP");
+WriteLine(outF, "A=M");
+WriteLine(outF, "M=D");
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=M+1");
+end;
+
+WritePopToD := proc(outF) is
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=M-1");
+WriteLine(outF, "A=M");
+WriteLine(outF, "D=M");
+end;
+
+WriteAdd := proc(outF) is
+WritePopToD(outF);
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=M-1");
+WriteLine(outF, "A=M");
+WriteLine(outF, "M=D+M");
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=M+1");
+end;
+
+WriteSub := proc(outF) is
+WritePopToD(outF);
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=M-1");
+WriteLine(outF, "A=M");
+WriteLine(outF, "M=M-D");
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=M+1");
+end;
+
+WriteAnd := proc(outF) is
+WritePopToD(outF);
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=M-1");
+WriteLine(outF, "A=M");
+WriteLine(outF, "M=D&M");
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=M+1");
+end;
+
+WriteOr := proc(outF) is
+WritePopToD(outF);
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=M-1");
+WriteLine(outF, "A=M");
+WriteLine(outF, "M=D|M");
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=M+1");
+end;
+
+WriteNeg := proc(outF) is
+WriteLine(outF, "@SP");
+WriteLine(outF, "A=M-1");
+WriteLine(outF, "M=-M");
+end;
+
+WriteNot := proc(outF) is
+WriteLine(outF, "@SP");
+WriteLine(outF, "A=M-1");
+WriteLine(outF, "M=!M");
+end;
+
+WriteCompare := proc(outF, jumpCmd) is
+local trueLabel := "TRUE" & tostring(labelCounter);
+local endLabel := "END" & tostring(labelCounter);
+
+labelCounter +:= 1;
+
+WritePopToD(outF);
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=M-1");
+WriteLine(outF, "A=M");
+WriteLine(outF, "D=M-D");
+WriteLine(outF, "@" & trueLabel);
+WriteLine(outF, "D;" & jumpCmd);
+WriteLine(outF, "@SP");
+WriteLine(outF, "A=M");
+WriteLine(outF, "M=0");
+WriteLine(outF, "@" & endLabel);
+WriteLine(outF, "0;JMP");
+WriteLine(outF, "(" & trueLabel & ")");
+WriteLine(outF, "@SP");
+WriteLine(outF, "A=M");
+WriteLine(outF, "M=-1");
+WriteLine(outF, "(" & endLabel & ")");
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=M+1");
+end;
+
+# =====================================
+# Push Commands
+# =====================================
+
+WritePushConstant := proc(outF, value) is
+WriteLine(outF, "@" & value);
+WriteLine(outF, "D=A");
+WritePushD(outF);
+end;
+
+WritePushSegment := proc(outF, baseSeg, index) is
+WriteLine(outF, "@" & baseSeg);
+WriteLine(outF, "D=M");
+WriteLine(outF, "@" & index);
+WriteLine(outF, "A=D+A");
+WriteLine(outF, "D=M");
+WritePushD(outF);
+end;
+
+WritePushTemp := proc(outF, index) is
+WriteLine(outF, "@" & tostring(5 + tonumber(index)));
+WriteLine(outF, "D=M");
+WritePushD(outF);
+end;
+
+WritePushPointer := proc(outF, index) is
+if index == "0" then
+    WriteLine(outF, "@THIS");
+    WriteLine(outF, "D=M");
+else
+    WriteLine(outF, "@THAT");
+    WriteLine(outF, "D=M");
+fi;
+
+WritePushD(outF);
+end;
+
+WritePushStatic := proc(outF, fileName, index) is
+WriteLine(outF, "@" & fileName & "." & index);
+WriteLine(outF, "D=M");
+WritePushD(outF);
+end;
+
+# =====================================
+# Pop Commands
+# =====================================
+
+WritePopSegment := proc(outF, baseSeg, index) is
+WriteLine(outF, "@" & baseSeg);
+WriteLine(outF, "D=M");
+WriteLine(outF, "@" & index);
+WriteLine(outF, "D=D+A");
+WriteLine(outF, "@R13");
+WriteLine(outF, "M=D");
+WritePopToD(outF);
+WriteLine(outF, "@R13");
+WriteLine(outF, "A=M");
+WriteLine(outF, "M=D");
+end;
+
+WritePopTemp := proc(outF, index) is
+WritePopToD(outF);
+WriteLine(outF, "@" & tostring(5 + tonumber(index)));
+WriteLine(outF, "M=D");
+end;
+
+WritePopPointer := proc(outF, index) is
+WritePopToD(outF);
+
+if index == "0" then
+    WriteLine(outF, "@THIS");
+    WriteLine(outF, "M=D");
+else
+    WriteLine(outF, "@THAT");
+    WriteLine(outF, "M=D");
+fi;
+end;
+
+WritePopStatic := proc(outF, fileName, index) is
+WritePopToD(outF);
+WriteLine(outF, "@" & fileName & "." & index);
+WriteLine(outF, "M=D");
+end;
+
+# =====================================
+# Project 08 - Program Flow Commands
+# =====================================
+
+WriteScopedLabel := proc(outF, labelName) is
+WriteLine(outF, "(" & currentFunction & "$" & labelName & ")");
+end;
+
+WriteGoto := proc(outF, labelName) is
+WriteLine(outF, "@" & currentFunction & "$" & labelName);
+WriteLine(outF, "0;JMP");
+end;
+
+WriteIfGoto := proc(outF, labelName) is
+WritePopToD(outF);
+WriteLine(outF, "@" & currentFunction & "$" & labelName);
+WriteLine(outF, "D;JNE");
+end;
+
+# =====================================
+# Project 08 - Function Commands
+# =====================================
+
+WriteFunction := proc(outF, functionName, numLocals) is
+currentFunction := functionName;
+WriteLine(outF, "(" & functionName & ")");
+
+local i := 0;
+while i < tonumber(numLocals) do
+    WriteLine(outF, "@0");
+    WriteLine(outF, "D=A");
+    WritePushD(outF);
+    i +:= 1;
+od;
+end;
+
+WriteCall := proc(outF, functionName, numArgs) is
+local returnLabel := "RET_ADDRESS" & tostring(callCounter);
+callCounter +:= 1;
+
+# push return-address
+WriteLine(outF, "@" & returnLabel);
+WriteLine(outF, "D=A");
+WritePushD(outF);
+
+# push LCL
+WriteLine(outF, "@LCL");
+WriteLine(outF, "D=M");
+WritePushD(outF);
+
+# push ARG
+WriteLine(outF, "@ARG");
+WriteLine(outF, "D=M");
+WritePushD(outF);
+
+# push THIS
+WriteLine(outF, "@THIS");
+WriteLine(outF, "D=M");
+WritePushD(outF);
+
+# push THAT
+WriteLine(outF, "@THAT");
+WriteLine(outF, "D=M");
+WritePushD(outF);
+
+# ARG = SP - 5 - numArgs
+WriteLine(outF, "@SP");
+WriteLine(outF, "D=M");
+WriteLine(outF, "@5");
+WriteLine(outF, "D=D-A");
+WriteLine(outF, "@" & numArgs);
+WriteLine(outF, "D=D-A");
+WriteLine(outF, "@ARG");
+WriteLine(outF, "M=D");
+
+# LCL = SP
+WriteLine(outF, "@SP");
+WriteLine(outF, "D=M");
+WriteLine(outF, "@LCL");
+WriteLine(outF, "M=D");
+
+# goto functionName
+WriteLine(outF, "@" & functionName);
+WriteLine(outF, "0;JMP");
+
+# (return-address)
+WriteLine(outF, "(" & returnLabel & ")");
+end;
+
+WriteReturn := proc(outF) is
+# FRAME = LCL, stored in R13
+WriteLine(outF, "@LCL");
+WriteLine(outF, "D=M");
+WriteLine(outF, "@R13");
+WriteLine(outF, "M=D");
+
+# RET = *(FRAME - 5), stored in R14
+WriteLine(outF, "@5");
+WriteLine(outF, "A=D-A");
+WriteLine(outF, "D=M");
+WriteLine(outF, "@R14");
+WriteLine(outF, "M=D");
+
+# *ARG = pop()
+WritePopToD(outF);
+WriteLine(outF, "@ARG");
+WriteLine(outF, "A=M");
+WriteLine(outF, "M=D");
+
+# SP = ARG + 1
+WriteLine(outF, "@ARG");
+WriteLine(outF, "D=M+1");
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=D");
+
+# THAT = *(FRAME - 1)
+WriteLine(outF, "@R13");
+WriteLine(outF, "AM=M-1");
+WriteLine(outF, "D=M");
+WriteLine(outF, "@THAT");
+WriteLine(outF, "M=D");
+
+# THIS = *(FRAME - 2)
+WriteLine(outF, "@R13");
+WriteLine(outF, "AM=M-1");
+WriteLine(outF, "D=M");
+WriteLine(outF, "@THIS");
+WriteLine(outF, "M=D");
+
+# ARG = *(FRAME - 3)
+WriteLine(outF, "@R13");
+WriteLine(outF, "AM=M-1");
+WriteLine(outF, "D=M");
+WriteLine(outF, "@ARG");
+WriteLine(outF, "M=D");
+
+# LCL = *(FRAME - 4)
+WriteLine(outF, "@R13");
+WriteLine(outF, "AM=M-1");
+WriteLine(outF, "D=M");
+WriteLine(outF, "@LCL");
+WriteLine(outF, "M=D");
+
+# goto RET
+WriteLine(outF, "@R14");
+WriteLine(outF, "A=M");
+WriteLine(outF, "0;JMP");
+end;
+
+WriteInit := proc(outF) is
+WriteLine(outF, "@256");
+WriteLine(outF, "D=A");
+WriteLine(outF, "@SP");
+WriteLine(outF, "M=D");
+WriteCall(outF, "Sys.init", "0");
+end;
+
+# =====================================
+# Main
+# =====================================
+
+local path := io.read();
+
+local parts := path split "/";
+local folder_name := parts[size(parts)];
+local full_filename := path & "/" & folder_name & ".asm";
+
+local outF := io.open(full_filename, "w");
+
+# First pass: check if there is Sys.vm.
+# If there is Sys.vm, we add bootstrap code.
+local hasSys := false;
+local filesForSys := os.iterate(path);
+
+for fn in filesForSys do
+    if "Sys.vm" atendof fn then
+        hasSys := true;
+    fi;
+od;
+
+if hasSys then
+    currentFunction := "bootstrap";
+    WriteInit(outF);
+fi;
+
+# Second pass: translate all VM files.
+local files := os.iterate(path);
+
+for fn in files do
+if ".vm" atendof fn then
+local path_parts := fn split "/";
+local short_fn := path_parts[size(path_parts)];
+local fileName := strings.sub(short_fn, 1, size(short_fn) - 3);
+
+# In files like BasicLoop.vm that have labels before any function,
+# we still need a safe scope name.
+currentFunction := fileName;
+
+    for line in io.lines(fn) do
+        # Remove inline comments first.
+        local commentParts := line split "//";
+        local cleanLine := commentParts[1];
+
+        # Split by spaces, and ignore empty tokens.
+        if size(cleanLine) > 0 then
+            local rawWords := cleanLine split " ";
+            local cmd := "";
+            local word2 := "";
+            local word3 := "";
+            local wordCounter := 0;
+
+            for token in rawWords do
+                if token ~= "" then
+                    wordCounter +:= 1;
+
+                    if wordCounter == 1 then
+                        cmd := lower(token);
+                    elif wordCounter == 2 then
+                        word2 := token;
+                    elif wordCounter == 3 then
+                        word3 := token;
+                    fi;
+                fi;
+            od;
+
+            if cmd == "add" then
+                WriteAdd(outF);
+
+            elif cmd == "sub" then
+                WriteSub(outF);
+
+            elif cmd == "and" then
+                WriteAnd(outF);
+
+            elif cmd == "or" then
+                WriteOr(outF);
+
+            elif cmd == "neg" then
+                WriteNeg(outF);
+
+            elif cmd == "not" then
+                WriteNot(outF);
+
+            elif cmd == "eq" then
+                WriteCompare(outF, "JEQ");
+
+            elif cmd == "gt" then
+                WriteCompare(outF, "JGT");
+
+            elif cmd == "lt" then
+                WriteCompare(outF, "JLT");
+
+            elif cmd == "push" then
+                local segment := lower(word2);
+                local index := word3;
+
+                if segment == "constant" then
+                    WritePushConstant(outF, index);
+                elif segment == "local" then
+                    WritePushSegment(outF, "LCL", index);
+                elif segment == "argument" then
+                    WritePushSegment(outF, "ARG", index);
+                elif segment == "this" then
+                    WritePushSegment(outF, "THIS", index);
+                elif segment == "that" then
+                    WritePushSegment(outF, "THAT", index);
+                elif segment == "temp" then
+                    WritePushTemp(outF, index);
+                elif segment == "pointer" then
+                    WritePushPointer(outF, index);
+                elif segment == "static" then
+                    WritePushStatic(outF, fileName, index);
+                fi;
+
+            elif cmd == "pop" then
+                local segment := lower(word2);
+                local index := word3;
+
+                if segment == "local" then
+                    WritePopSegment(outF, "LCL", index);
+                elif segment == "argument" then
+                    WritePopSegment(outF, "ARG", index);
+                elif segment == "this" then
+                    WritePopSegment(outF, "THIS", index);
+                elif segment == "that" then
+                    WritePopSegment(outF, "THAT", index);
+                elif segment == "temp" then
+                    WritePopTemp(outF, index);
+                elif segment == "pointer" then
+                    WritePopPointer(outF, index);
+                elif segment == "static" then
+                    WritePopStatic(outF, fileName, index);
+                fi;
+
+            elif cmd == "label" then
+                WriteScopedLabel(outF, word2);
+
+            elif cmd == "goto" then
+                WriteGoto(outF, word2);
+
+            elif cmd == "if-goto" then
+                WriteIfGoto(outF, word2);
+
+            elif cmd == "function" then
+                WriteFunction(outF, word2, word3);
+
+            elif cmd == "call" then
+                WriteCall(outF, word2, word3);
+
+            elif cmd == "return" then
+                WriteReturn(outF);
+
+            fi;
+        fi;
+    od;
+fi;
+od;
+
+io.close(outF);
+print("Done!");
