@@ -1,0 +1,77 @@
+class ShapeDrawer {
+    function void drawApple(int x, int y, int size, boolean color) {
+        var int left;
+        var int right;
+        var int top;
+        var int bottom;
+        var int stemTop;
+        var int leafX;
+
+        let left = x - size;
+        let right = x + size;
+        let top = y - size;
+        let bottom = y + size;
+        let stemTop = top - 18;
+        let leafX = x + 18;
+
+        do Screen.setColor(color);
+        do Screen.drawCircle(x - 10, y, size);
+        do Screen.drawCircle(x + 10, y, size);
+        do Screen.drawRectangle(x - 18, y, x + 18, bottom);
+
+        do Screen.drawLine(x, top, x, stemTop);
+        do Screen.drawLine(x, stemTop + 5, leafX, stemTop);
+        do Screen.drawLine(x, stemTop + 5, leafX, stemTop + 10);
+
+        if (color) {
+            do Screen.setColor(false);
+            do Screen.drawCircle(x - 8, y - 5, 4);
+            do Screen.setColor(true);
+        }
+
+        return;
+    }
+
+    function void drawAnt(int x, int y, int size, boolean color) {
+        var int small;
+        var int headX;
+        var int middleX;
+        var int bodyX;
+        var int legY;
+        var int antennaY;
+
+        let small = size / 2;
+        let headX = x - size;
+        let middleX = x;
+        let bodyX = x + size;
+        let legY = y + size;
+        let antennaY = y - size;
+
+        do Screen.setColor(color);
+
+        do Screen.drawCircle(headX, y, small);
+        do Screen.drawCircle(middleX, y, small + 4);
+        do Screen.drawCircle(bodyX, y, small + 6);
+
+        do Screen.drawLine(headX, y + small, headX - 12, legY);
+        do Screen.drawLine(headX, y + small, headX + 12, legY);
+
+        do Screen.drawLine(middleX, y + small, middleX - 12, legY);
+        do Screen.drawLine(middleX, y + small, middleX + 12, legY);
+
+        do Screen.drawLine(bodyX, y + small, bodyX - 12, legY);
+        do Screen.drawLine(bodyX, y + small, bodyX + 12, legY);
+
+        do Screen.drawLine(headX, y - small, headX - 15, antennaY);
+        do Screen.drawLine(headX, y - small, headX + 15, antennaY);
+
+        if (color) {
+            do Screen.setColor(false);
+            do Screen.drawCircle(headX - 4, y - 4, 2);
+            do Screen.drawCircle(headX + 4, y - 4, 2);
+            do Screen.setColor(true);
+        }
+
+        return;
+    }
+}

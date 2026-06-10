@@ -1,0 +1,207 @@
+class Game {
+    field int selected;
+    field int actions;
+    field int x;
+    field int y;
+    field int size;
+
+    constructor Game new() {
+        let selected = 0;
+        let actions = 0;
+        let x = 0;
+        let y = 0;
+        let size = 25;
+        return this;
+    }
+
+    method void dispose() {
+        do Memory.deAlloc(this);
+        return;
+    }
+
+    method void run() {
+        var int key;
+        var boolean done;
+
+        do chooseObject();
+        do setupSelectedObject();
+        do drawGame();
+
+        let done = false;
+
+        while (~done) {
+            let key = Game.waitKey();
+
+            if ((key = 113) | (key = 81)) {
+                let done = true;
+            }
+
+            if (((key = 97) | (key = 65)) & (x > 70)) {
+                let x = x - 10;
+                let actions = actions + 1;
+                do drawGame();
+            }
+
+            if (((key = 100) | (key = 68)) & (x < 440)) {
+                let x = x + 10;
+                let actions = actions + 1;
+                do drawGame();
+            }
+
+            if (((key = 119) | (key = 87)) & (y > 60)) {
+                let y = y - 10;
+                let actions = actions + 1;
+                do drawGame();
+            }
+
+            if (((key = 115) | (key = 83)) & (y < 130)) {
+                let y = y + 10;
+                let actions = actions + 1;
+                do drawGame();
+            }
+
+            if (((key = 120) | (key = 88)) & (size < 45)) {
+                let size = size + 5;
+                let actions = actions + 1;
+                do drawGame();
+            }
+
+            if (((key = 122) | (key = 90)) & (size > 15)) {
+                let size = size - 5;
+                let actions = actions + 1;
+                do drawGame();
+            }
+
+        }
+
+        do printResult();
+        return;
+    }
+
+    method void chooseObject() {
+        var int key;
+
+        do Screen.clearScreen();
+
+        do Output.moveCursor(0, 0);
+        do Output.printString("Exercise 3 - Agena");
+        do Output.moveCursor(2, 0);
+        do Output.printString("Agena starts with A and ends with A.");
+        do Output.moveCursor(3, 0);
+        do Output.printString("Choose one object:");
+
+        do Output.moveCursor(5, 0);
+        do Output.printString("1 - Apple");
+        do Output.moveCursor(6, 0);
+        do Output.printString("2 - Ant");
+
+        do ShapeDrawer.drawApple(135, 120, 25, true);
+        do ShapeDrawer.drawAnt(360, 120, 25, true);
+
+        let key = 0;
+        while (selected = 0) {
+            let key = Game.waitKey();
+
+            if (key = 49) {
+                let selected = 1;
+            }
+
+            if (key = 50) {
+                let selected = 2;
+            }
+        }
+
+        return;
+    }
+
+    method void setupSelectedObject() {
+        if (selected = 1) {
+            let x = 135;
+            let y = 110;
+            let size = 25;
+        }
+
+        if (selected = 2) {
+            let x = 360;
+            let y = 120;
+            let size = 25;
+        }
+
+        return;
+    }
+
+    method void drawGame() {
+        do Screen.clearScreen();
+
+        do Output.moveCursor(0, 0);
+        do Output.printString("Chosen object: ");
+
+        if (selected = 1) {
+            do Output.printString("Apple");
+            do ShapeDrawer.drawApple(x, y, size, true);
+        }
+
+        if (selected = 2) {
+            do Output.printString("Ant");
+            do ShapeDrawer.drawAnt(x, y, size, true);
+        }
+
+        do Output.moveCursor(2, 0);
+        do Output.printString("Actions count: ");
+        do Output.printInt(actions);
+
+        do Output.moveCursor(17, 0);
+        do Output.printString("Use keys:");
+        do Output.moveCursor(18, 0);
+        do Output.printString("a-left  d-right  w-up  s-down");
+        do Output.moveCursor(19, 0);
+        do Output.printString("x-bigger  z-smaller");
+        do Output.moveCursor(20, 0);
+        do Output.printString("q-finish");
+
+        return;
+    }
+
+    method void printResult() {
+        do Screen.clearScreen();
+
+        do Output.moveCursor(4, 0);
+        do Output.printString("Game ended.");
+
+        do Output.moveCursor(6, 0);
+        do Output.printString("Chosen object: ");
+
+        if (selected = 1) {
+            do Output.printString("Apple");
+        }
+
+        if (selected = 2) {
+            do Output.printString("Ant");
+        }
+
+        do Output.moveCursor(8, 0);
+        do Output.printString("Number of actions: ");
+        do Output.printInt(actions);
+
+        do Output.moveCursor(10, 0);
+        do Output.printString("Press any key to halt.");
+        do Game.waitKey();
+
+        return;
+    }
+
+    function int waitKey() {
+        var int key;
+
+        let key = 0;
+
+        while (key = 0) {
+            let key = Keyboard.keyPressed();
+        }
+
+        while (~(Keyboard.keyPressed() = 0)) {
+        }
+
+        return key;
+    }
+}
