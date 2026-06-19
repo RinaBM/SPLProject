@@ -1,0 +1,826 @@
+# =====================================
+# Exercise 4 - Project 10
+# Jack Tokenizer in Agena
+# =====================================
+
+local keywords := " class constructor function method field static var int char boolean void true false null this let do if else while return ";
+local symbols := "{}()[].,;+-*/&|<>=~";
+
+
+WriteLine := proc(outF, text) is
+    io.writeline(outF, text);
+end;
+
+
+CharAt := proc(text, index) is
+    return strings.sub(text, index, index);
+end;
+
+
+IsDigit := proc(ch) is
+    return ch == "0" or ch == "1" or ch == "2" or ch == "3" or ch == "4" or
+           ch == "5" or ch == "6" or ch == "7" or ch == "8" or ch == "9";
+end;
+
+
+IsLetter := proc(ch) is
+    return (ch >= "a" and ch <= "z") or
+           (ch >= "A" and ch <= "Z") or
+           ch == "_";
+end;
+
+
+IsIdentifierPart := proc(ch) is
+    return IsLetter(ch) or IsDigit(ch);
+end;
+
+
+IsSymbol := proc(ch) is
+    local i := 1;
+
+    while i <= size(symbols) do
+        if CharAt(symbols, i) == ch then
+            return true;
+        fi;
+
+        i +:= 1;
+    od;
+
+    return false;
+end;
+
+
+IsKeyword := proc(word) is
+    local searchWord := " " & word & " ";
+
+    if (searchWord in keywords) <> null then
+        return true;
+    fi;
+
+    return false;
+end;
+
+
+IsWhitespace := proc(ch) is
+    return ch == " " or ch == "\n" or ch == "\t" or ch == "\r";
+end;
+
+
+XmlEscape := proc(ch) is
+    if ch == "<" then
+        return "&lt;";
+    elif ch == ">" then
+        return "&gt;";
+    elif ch == "&" then
+        return "&amp;";
+    else
+        return ch;
+    fi;
+end;
+
+
+WriteToken := proc(outF, tokenType, value) is
+    WriteLine(outF, "<" & tokenType & "> " & value & " </" & tokenType & ">");
+end;
+
+
+# =====================================
+# Read full file into one string
+# =====================================
+
+ReadAllFile := proc(filePath) is
+    local content := "";
+
+    for line in io.lines(filePath) do
+        content := content & line & "\n";
+    od;
+
+    return content;
+end;
+
+
+# =====================================
+# Remove comments from JACK code
+# Handles:
+# // line comment
+# /* block comment */
+# /** API comment */
+# =====================================
+
+RemoveComments := proc(content) is
+
+    local result := "";
+    local i := 1;
+
+    while i <= size(content) do
+
+        local ch := CharAt(content, i);
+
+        # string constant - copy it as is, without removing comments inside it
+        if ch == "\"" then
+
+            result := result & ch;
+            i +:= 1;
+
+            while i <= size(content) and CharAt(content, i) <> "\"" do
+                result := result & CharAt(content, i);
+                i +:= 1;
+            od;
+
+            if i <= size(content) then
+                result := result & CharAt(content, i);
+                i +:= 1;
+            fi;
+
+        # line comment: //
+        elif ch == "/" and i < size(content) and CharAt(content, i + 1) == "/" then
+
+            i +:= 2;
+
+            while i <= size(content) and CharAt(content, i) <> "\n" do
+                i +:= 1;
+            od;
+
+            if i <= size(content) then
+                result := result & "\n";
+                i +:= 1;
+            fi;
+
+        # block comment: /* ... */
+        elif ch == "/" and i < size(content) and CharAt(content, i + 1) == "*" then
+
+            i +:= 2;
+
+            while i < size(content) do
+
+                if CharAt(content, i) == "*" and CharAt(content, i + 1) == "/" then
+                    i +:= 2;
+                    break;
+                fi;
+
+                i +:= 1;
+
+            od;
+
+        else
+            result := result & ch;
+            i +:= 1;
+        fi;
+
+    od;
+
+    return result;
+
+end;
+
+
+# =====================================
+# Tokenize one JACK file
+# Creates xxxT.xml
+# =====================================
+
+TokenizeFile := proc(inputPath, outputPath) is
+
+    local content := RemoveComments(ReadAllFile(inputPath));
+    local outF := io.open(outputPath, "w");
+
+    WriteLine(outF, "<tokens>");
+
+    local i := 1;
+
+    while i <= size(content) do
+
+        local ch := CharAt(content, i);
+
+        # skip spaces and new lines
+        if IsWhitespace(ch) then
+
+            i +:= 1;
+
+        # string constant
+        elif ch == "\"" then
+
+            local temp := "";
+            i +:= 1;
+
+            while i <= size(content) and CharAt(content, i) <> "\"" do
+                temp := temp & CharAt(content, i);
+                i +:= 1;
+            od;
+
+            WriteToken(outF, "stringConstant", temp);
+
+            # skip closing "
+            if i <= size(content) then
+                i +:= 1;
+            fi;
+
+        # integer constant
+        elif IsDigit(ch) then
+
+            local temp := "";
+
+            while i <= size(content) and IsDigit(CharAt(content, i)) do
+                temp := temp & CharAt(content, i);
+                i +:= 1;
+            od;
+
+            WriteToken(outF, "integerConstant", temp);
+
+        # keyword or identifier
+        elif IsLetter(ch) then
+
+            local temp := "";
+
+            while i <= size(content) and IsIdentifierPart(CharAt(content, i)) do
+                temp := temp & CharAt(content, i);
+                i +:= 1;
+            od;
+
+            if IsKeyword(temp) then
+                WriteToken(outF, "keyword", temp);
+            else
+                WriteToken(outF, "identifier", temp);
+            fi;
+
+        # symbol
+        elif IsSymbol(ch) then
+
+            WriteToken(outF, "symbol", XmlEscape(ch));
+            i +:= 1;
+
+        # unknown char - skip
+        else
+
+            i +:= 1;
+
+        fi;
+
+    od;
+
+    WriteLine(outF, "</tokens>");
+
+    io.close(outF);
+
+    print("Created: " & outputPath);
+
+end;
+
+# =====================================
+# Temporary Parser - first step
+# Reads xxxT.xml and creates xxx.xml
+# This is NOT the final parser yet
+# =====================================
+
+# =====================================
+# Parser - Project 10
+# Reads xxxT.xml and creates hierarchical xxx.xml
+# =====================================
+
+local parserLines := "";
+local parserIndex := 1;
+local parserOutF := "";
+local indentLevel := 0;
+
+
+MakeIndent := proc() is
+    local s := "";
+    local i := 0;
+
+    while i < indentLevel do
+        s := s & "  ";
+        i +:= 1;
+    od;
+
+    return s;
+end;
+
+
+WriteP := proc(text) is
+    WriteLine(parserOutF, MakeIndent() & text);
+end;
+
+
+OpenTag := proc(tag) is
+    WriteP("<" & tag & ">");
+    indentLevel +:= 1;
+end;
+
+
+CloseTag := proc(tag) is
+    indentLevel := indentLevel - 1;
+    WriteP("</" & tag & ">");
+end;
+
+
+GetTokenType := proc(line) is
+    local i := 2;
+    local result := "";
+
+    while i <= size(line) and CharAt(line, i) <> ">" do
+        result := result & CharAt(line, i);
+        i +:= 1;
+    od;
+
+    return result;
+end;
+
+
+GetTokenValue := proc(line) is
+    local firstGt := 1;
+
+    while firstGt <= size(line) and CharAt(line, firstGt) <> ">" do
+        firstGt +:= 1;
+    od;
+
+    local lastLt := size(line);
+
+    while lastLt > 0 and CharAt(line, lastLt) <> "<" do
+        lastLt := lastLt - 1;
+    od;
+
+    local startPos := firstGt + 2;
+    local endPos := lastLt - 2;
+
+    if endPos < startPos then
+        return "";
+    fi;
+
+    return strings.sub(line, startPos, endPos);
+end;
+
+
+CurrentLine := proc() is
+    if parserIndex > size(parserLines) then
+        return "";
+    fi;
+
+    return parserLines[parserIndex];
+end;
+
+
+CurrentType := proc() is
+    return GetTokenType(CurrentLine());
+end;
+
+
+CurrentValue := proc() is
+    return GetTokenValue(CurrentLine());
+end;
+
+
+EatCurrent := proc() is
+    WriteP(CurrentLine());
+    parserIndex +:= 1;
+end;
+
+
+LoadTokens := proc(tokenPath) is
+    local content := "";
+    local first := true;
+
+    for line in io.lines(tokenPath) do
+
+        if line <> "<tokens>" and line <> "</tokens>" and line <> "" then
+
+            if first then
+                content := line;
+                first := false;
+            else
+                content := content & "\n" & line;
+            fi;
+
+        fi;
+
+    od;
+
+    parserLines := content split "\n";
+    parserIndex := 1;
+end;
+
+
+IsClassVarStart := proc(value) is
+    return value == "static" or value == "field";
+end;
+
+
+IsSubroutineStart := proc(value) is
+    return value == "constructor" or value == "function" or value == "method";
+end;
+
+
+IsStatementStart := proc(value) is
+    return value == "let" or value == "if" or value == "while" or
+           value == "do" or value == "return";
+end;
+
+
+IsOp := proc(value) is
+    return value == "+" or value == "-" or value == "*" or value == "/" or
+           value == "&amp;" or value == "|" or value == "&lt;" or
+           value == "&gt;" or value == "=";
+end;
+
+
+IsKeywordConstant := proc(value) is
+    return value == "true" or value == "false" or
+           value == "null" or value == "this";
+end;
+
+
+# ---------- Forward declarations are not needed in Agena.
+# Just make sure procedures appear before they are called from ParseFile. ----------
+
+
+CompileExpression := proc() is
+    OpenTag("expression");
+
+    CompileTerm();
+
+    while IsOp(CurrentValue()) do
+        EatCurrent();
+        CompileTerm();
+    od;
+
+    CloseTag("expression");
+end;
+
+
+CompileExpressionList := proc() is
+    OpenTag("expressionList");
+
+    if CurrentValue() <> ")" then
+
+        CompileExpression();
+
+        while CurrentValue() == "," do
+            EatCurrent();
+            CompileExpression();
+        od;
+
+    fi;
+
+    CloseTag("expressionList");
+end;
+
+
+CompileSubroutineCall := proc() is
+
+    # subroutineName / className / varName
+    EatCurrent();
+
+    if CurrentValue() == "." then
+        EatCurrent();
+        EatCurrent();
+    fi;
+
+    # (
+    EatCurrent();
+
+    CompileExpressionList();
+
+    # )
+    EatCurrent();
+
+end;
+
+
+CompileTerm := proc() is
+    OpenTag("term");
+
+    local typ := CurrentType();
+    local value := CurrentValue();
+
+    if typ == "integerConstant" or typ == "stringConstant" or IsKeywordConstant(value) then
+
+        EatCurrent();
+
+    elif value == "(" then
+
+        EatCurrent();
+        CompileExpression();
+        EatCurrent();
+
+    elif value == "-" or value == "~" then
+
+        EatCurrent();
+        CompileTerm();
+
+    else
+
+        # identifier
+        EatCurrent();
+
+        if CurrentValue() == "[" then
+
+            EatCurrent();
+            CompileExpression();
+            EatCurrent();
+
+        elif CurrentValue() == "(" then
+
+            EatCurrent();
+            CompileExpressionList();
+            EatCurrent();
+
+        elif CurrentValue() == "." then
+
+            EatCurrent();
+            EatCurrent();
+            EatCurrent();
+            CompileExpressionList();
+            EatCurrent();
+
+        fi;
+
+    fi;
+
+    CloseTag("term");
+end;
+
+
+CompileLet := proc() is
+    OpenTag("letStatement");
+
+    EatCurrent();  # let
+    EatCurrent();  # varName
+
+    if CurrentValue() == "[" then
+        EatCurrent();
+        CompileExpression();
+        EatCurrent();
+    fi;
+
+    EatCurrent();  # =
+    CompileExpression();
+    EatCurrent();  # ;
+
+    CloseTag("letStatement");
+end;
+
+
+CompileIf := proc() is
+    OpenTag("ifStatement");
+
+    EatCurrent();  # if
+    EatCurrent();  # (
+    CompileExpression();
+    EatCurrent();  # )
+    EatCurrent();  # {
+    CompileStatements();
+    EatCurrent();  # }
+
+    if CurrentValue() == "else" then
+        EatCurrent();  # else
+        EatCurrent();  # {
+        CompileStatements();
+        EatCurrent();  # }
+    fi;
+
+    CloseTag("ifStatement");
+end;
+
+
+CompileWhile := proc() is
+    OpenTag("whileStatement");
+
+    EatCurrent();  # while
+    EatCurrent();  # (
+    CompileExpression();
+    EatCurrent();  # )
+    EatCurrent();  # {
+    CompileStatements();
+    EatCurrent();  # }
+
+    CloseTag("whileStatement");
+end;
+
+
+CompileDo := proc() is
+    OpenTag("doStatement");
+
+    EatCurrent();  # do
+    CompileSubroutineCall();
+    EatCurrent();  # ;
+
+    CloseTag("doStatement");
+end;
+
+
+CompileReturn := proc() is
+    OpenTag("returnStatement");
+
+    EatCurrent();  # return
+
+    if CurrentValue() <> ";" then
+        CompileExpression();
+    fi;
+
+    EatCurrent();  # ;
+
+    CloseTag("returnStatement");
+end;
+
+
+CompileStatements := proc() is
+    OpenTag("statements");
+
+    while IsStatementStart(CurrentValue()) do
+
+        if CurrentValue() == "let" then
+            CompileLet();
+
+        elif CurrentValue() == "if" then
+            CompileIf();
+
+        elif CurrentValue() == "while" then
+            CompileWhile();
+
+        elif CurrentValue() == "do" then
+            CompileDo();
+
+        elif CurrentValue() == "return" then
+            CompileReturn();
+
+        fi;
+
+    od;
+
+    CloseTag("statements");
+end;
+
+
+CompileVarDec := proc() is
+    OpenTag("varDec");
+
+    EatCurrent();  # var
+    EatCurrent();  # type
+    EatCurrent();  # varName
+
+    while CurrentValue() == "," do
+        EatCurrent();
+        EatCurrent();
+    od;
+
+    EatCurrent();  # ;
+
+    CloseTag("varDec");
+end;
+
+
+CompileParameterList := proc() is
+    OpenTag("parameterList");
+
+    if CurrentValue() <> ")" then
+
+        EatCurrent();  # type
+        EatCurrent();  # varName
+
+        while CurrentValue() == "," do
+            EatCurrent();
+            EatCurrent();
+            EatCurrent();
+        od;
+
+    fi;
+
+    CloseTag("parameterList");
+end;
+
+
+CompileSubroutineBody := proc() is
+    OpenTag("subroutineBody");
+
+    EatCurrent();  # {
+
+    while CurrentValue() == "var" do
+        CompileVarDec();
+    od;
+
+    CompileStatements();
+
+    EatCurrent();  # }
+
+    CloseTag("subroutineBody");
+end;
+
+
+CompileSubroutine := proc() is
+    OpenTag("subroutineDec");
+
+    EatCurrent();  # constructor/function/method
+    EatCurrent();  # void/type
+    EatCurrent();  # subroutineName
+    EatCurrent();  # (
+
+    CompileParameterList();
+
+    EatCurrent();  # )
+
+    CompileSubroutineBody();
+
+    CloseTag("subroutineDec");
+end;
+
+
+CompileClassVarDec := proc() is
+    OpenTag("classVarDec");
+
+    EatCurrent();  # static/field
+    EatCurrent();  # type
+    EatCurrent();  # varName
+
+    while CurrentValue() == "," do
+        EatCurrent();
+        EatCurrent();
+    od;
+
+    EatCurrent();  # ;
+
+    CloseTag("classVarDec");
+end;
+
+
+CompileClass := proc() is
+    OpenTag("class");
+
+    EatCurrent();  # class
+    EatCurrent();  # className
+    EatCurrent();  # {
+
+    while IsClassVarStart(CurrentValue()) do
+        CompileClassVarDec();
+    od;
+
+    while IsSubroutineStart(CurrentValue()) do
+        CompileSubroutine();
+    od;
+
+    EatCurrent();  # }
+
+    CloseTag("class");
+end;
+
+
+ParseFile := proc(tokenPath, outputPath) is
+
+    LoadTokens(tokenPath);
+
+    parserOutF := io.open(outputPath, "w");
+    indentLevel := 0;
+
+    CompileClass();
+
+    io.close(parserOutF);
+
+    print("Parsed: " & outputPath);
+
+end;
+
+
+
+# =====================================
+# Main
+# =====================================
+
+print("Enter JACK folder path:");
+local path := io.read();
+
+local files := os.iterate(path);
+
+for fn in files do
+
+    if ".jack" atendof fn then
+
+        local fullJackPath := "";
+        local colonParts := fn split ":";
+
+        # os.iterate may return full paths on Windows.
+        if size(colonParts) > 1 then
+            fullJackPath := fn;
+        else
+            fullJackPath := path & "/" & fn;
+        fi;
+
+        local pathParts := fullJackPath split "/";
+        local shortFn := pathParts[size(pathParts)];
+
+        # remove ".jack"
+        local baseName := strings.sub(shortFn, 1, size(shortFn) - 5);
+
+        local outputPath := path & "/MyOutput/" & baseName & "T.xml";
+
+        print("fullJackPath = " & fullJackPath);
+        print("outputPath = " & outputPath);
+
+        TokenizeFile(fullJackPath, outputPath);
+        local parseOutputPath := path & "/MyOutput/" & baseName & ".xml";
+
+        ParseFile(outputPath, parseOutputPath);
+
+
+    fi;
+
+od;
+
+print("Done!");

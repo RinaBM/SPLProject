@@ -1,0 +1,6 @@
+(Class1.set)
+(Class1.get)
+(Class2.set)
+(Class2.get)
+(Sys.init)
+(Sys.init$END)
