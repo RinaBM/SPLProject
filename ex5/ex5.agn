@@ -1,0 +1,1212 @@
+# =====================================
+# Exercise 4 - Project 10
+# Jack Tokenizer in Agena
+# =====================================
+
+local keywords := " class constructor function method field static var int char boolean void true false null this let do if else while return ";
+local symbols := "{}()[].,;+-*/&|<>=~";
+
+
+WriteLine := proc(outF, text) is
+    io.writeline(outF, text);
+end;
+
+
+CharAt := proc(text, index) is
+    return strings.sub(text, index, index);
+end;
+
+
+IsDigit := proc(ch) is
+    return ch == "0" or ch == "1" or ch == "2" or ch == "3" or ch == "4" or
+           ch == "5" or ch == "6" or ch == "7" or ch == "8" or ch == "9";
+end;
+
+
+IsLetter := proc(ch) is
+    return (ch >= "a" and ch <= "z") or
+           (ch >= "A" and ch <= "Z") or
+           ch == "_";
+end;
+
+
+IsIdentifierPart := proc(ch) is
+    return IsLetter(ch) or IsDigit(ch);
+end;
+
+
+IsSymbol := proc(ch) is
+    local i := 1;
+
+    while i <= size(symbols) do
+        if CharAt(symbols, i) == ch then
+            return true;
+        fi;
+
+        i +:= 1;
+    od;
+
+    return false;
+end;
+
+
+IsKeyword := proc(word) is
+    local searchWord := " " & word & " ";
+
+    if (searchWord in keywords) <> null then
+        return true;
+    fi;
+
+    return false;
+end;
+
+
+IsWhitespace := proc(ch) is
+    return ch == " " or ch == "\n" or ch == "\t" or ch == "\r";
+end;
+
+
+XmlEscape := proc(ch) is
+    if ch == "<" then
+        return "&lt;";
+    elif ch == ">" then
+        return "&gt;";
+    elif ch == "&" then
+        return "&amp;";
+    else
+        return ch;
+    fi;
+end;
+
+
+WriteToken := proc(outF, tokenType, value) is
+    WriteLine(outF, "<" & tokenType & "> " & value & " </" & tokenType & ">");
+end;
+
+
+# =====================================
+# Read full file into one string
+# =====================================
+
+ReadAllFile := proc(filePath) is
+    local content := "";
+
+    for line in io.lines(filePath) do
+        content := content & line & "\n";
+    od;
+
+    return content;
+end;
+
+
+# =====================================
+# Remove comments from JACK code
+# Handles:
+# // line comment
+# /* block comment */
+# /** API comment */
+# =====================================
+
+RemoveComments := proc(content) is
+
+    local result := "";
+    local i := 1;
+
+    while i <= size(content) do
+
+        local ch := CharAt(content, i);
+
+        # string constant - copy it as is, without removing comments inside it
+        if ch == "\"" then
+
+            result := result & ch;
+            i +:= 1;
+
+            while i <= size(content) and CharAt(content, i) <> "\"" do
+                result := result & CharAt(content, i);
+                i +:= 1;
+            od;
+
+            if i <= size(content) then
+                result := result & CharAt(content, i);
+                i +:= 1;
+            fi;
+
+        # line comment: //
+        elif ch == "/" and i < size(content) and CharAt(content, i + 1) == "/" then
+
+            i +:= 2;
+
+            while i <= size(content) and CharAt(content, i) <> "\n" do
+                i +:= 1;
+            od;
+
+            if i <= size(content) then
+                result := result & "\n";
+                i +:= 1;
+            fi;
+
+        # block comment: /* ... */
+        elif ch == "/" and i < size(content) and CharAt(content, i + 1) == "*" then
+
+            i +:= 2;
+
+            while i < size(content) do
+
+                if CharAt(content, i) == "*" and CharAt(content, i + 1) == "/" then
+                    i +:= 2;
+                    break;
+                fi;
+
+                i +:= 1;
+
+            od;
+
+        else
+            result := result & ch;
+            i +:= 1;
+        fi;
+
+    od;
+
+    return result;
+
+end;
+
+
+# =====================================
+# Tokenize one JACK file
+# Creates xxxT.xml
+# =====================================
+
+TokenizeFile := proc(inputPath, outputPath) is
+
+    local content := RemoveComments(ReadAllFile(inputPath));
+    local outF := io.open(outputPath, "w");
+
+    WriteLine(outF, "<tokens>");
+
+    local i := 1;
+
+    while i <= size(content) do
+
+        local ch := CharAt(content, i);
+
+        # skip spaces and new lines
+        if IsWhitespace(ch) then
+
+            i +:= 1;
+
+        # string constant
+        elif ch == "\"" then
+
+            local temp := "";
+            i +:= 1;
+
+            while i <= size(content) and CharAt(content, i) <> "\"" do
+                temp := temp & CharAt(content, i);
+                i +:= 1;
+            od;
+
+            WriteToken(outF, "stringConstant", temp);
+
+            # skip closing "
+            if i <= size(content) then
+                i +:= 1;
+            fi;
+
+        # integer constant
+        elif IsDigit(ch) then
+
+            local temp := "";
+
+            while i <= size(content) and IsDigit(CharAt(content, i)) do
+                temp := temp & CharAt(content, i);
+                i +:= 1;
+            od;
+
+            WriteToken(outF, "integerConstant", temp);
+
+        # keyword or identifier
+        elif IsLetter(ch) then
+
+            local temp := "";
+
+            while i <= size(content) and IsIdentifierPart(CharAt(content, i)) do
+                temp := temp & CharAt(content, i);
+                i +:= 1;
+            od;
+
+            if IsKeyword(temp) then
+                WriteToken(outF, "keyword", temp);
+            else
+                WriteToken(outF, "identifier", temp);
+            fi;
+
+        # symbol
+        elif IsSymbol(ch) then
+
+            WriteToken(outF, "symbol", XmlEscape(ch));
+            i +:= 1;
+
+        # unknown char - skip
+        else
+
+            i +:= 1;
+
+        fi;
+
+    od;
+
+    WriteLine(outF, "</tokens>");
+
+    io.close(outF);
+
+    print("Created: " & outputPath);
+
+end;
+
+# =====================================
+# Exercise 5 - Project 11
+# Jack Compiler: JACK -> VM
+# Based on Exercise 4 tokenizer/parser structure
+# =====================================
+
+local parserLines := "";
+local parserIndex := 1;
+local vmOutF := "";
+
+local className := "";
+local subroutineName := "";
+local subroutineKind := "";
+
+local classSymbols := "";
+local subroutineSymbols := "";
+local labelCounter := 0;
+
+# =====================================
+# Token reader
+# =====================================
+
+GetTokenType := proc(line) is
+    local i := 2;
+    local result := "";
+
+    while i <= size(line) and CharAt(line, i) <> ">" do
+        result := result & CharAt(line, i);
+        i +:= 1;
+    od;
+
+    return result;
+end;
+
+
+GetTokenValue := proc(line) is
+    local firstGt := 1;
+
+    while firstGt <= size(line) and CharAt(line, firstGt) <> ">" do
+        firstGt +:= 1;
+    od;
+
+    local lastLt := size(line);
+
+    while lastLt > 0 and CharAt(line, lastLt) <> "<" do
+        lastLt := lastLt - 1;
+    od;
+
+    local startPos := firstGt + 2;
+    local endPos := lastLt - 2;
+
+    if endPos < startPos then
+        return "";
+    fi;
+
+    return strings.sub(line, startPos, endPos);
+end;
+
+
+LoadTokens := proc(tokenPath) is
+    local content := "";
+    local first := true;
+
+    for line in io.lines(tokenPath) do
+        if line <> "<tokens>" and line <> "</tokens>" and line <> "" then
+            if first then
+                content := line;
+                first := false;
+            else
+                content := content & "\n" & line;
+            fi;
+        fi;
+    od;
+
+    parserLines := content split "\n";
+    parserIndex := 1;
+end;
+
+
+CurrentLine := proc() is
+    if parserIndex > size(parserLines) then
+        return "";
+    fi;
+
+    return parserLines[parserIndex];
+end;
+
+
+CurrentType := proc() is
+    return GetTokenType(CurrentLine());
+end;
+
+
+CurrentValue := proc() is
+    return GetTokenValue(CurrentLine());
+end;
+
+
+NextValue := proc() is
+    if parserIndex + 1 > size(parserLines) then
+        return "";
+    fi;
+
+    return GetTokenValue(parserLines[parserIndex + 1]);
+end;
+
+
+Eat := proc() is
+    local value := CurrentValue();
+    parserIndex +:= 1;
+    return value;
+end;
+
+
+# =====================================
+# VM Writer
+# =====================================
+
+WriteVM := proc(text) is
+    WriteLine(vmOutF, text);
+end;
+
+
+WritePush := proc(segment, index) is
+    WriteVM("push " & segment & " " & tostring(index));
+end;
+
+
+WritePop := proc(segment, index) is
+    WriteVM("pop " & segment & " " & tostring(index));
+end;
+
+
+WriteArithmetic := proc(command) is
+    WriteVM(command);
+end;
+
+
+WriteLabel := proc(label) is
+    WriteVM("label " & label);
+end;
+
+
+WriteGoto := proc(label) is
+    WriteVM("goto " & label);
+end;
+
+
+WriteIf := proc(label) is
+    WriteVM("if-goto " & label);
+end;
+
+
+WriteCall := proc(name, nArgs) is
+    WriteVM("call " & name & " " & tostring(nArgs));
+end;
+
+
+WriteFunction := proc(name, nLocals) is
+    WriteVM("function " & name & " " & tostring(nLocals));
+end;
+
+
+WriteReturn := proc() is
+    WriteVM("return");
+end;
+
+
+NewLabel := proc(prefix) is
+    local result := prefix & tostring(labelCounter);
+    labelCounter +:= 1;
+    return result;
+end;
+
+
+# =====================================
+# Symbol Table
+# Row format: name|type|kind|index
+# classSymbols: static, field
+# subroutineSymbols: argument, var
+# =====================================
+
+StartClass := proc() is
+    classSymbols := "";
+end;
+
+
+StartSubroutine := proc() is
+    subroutineSymbols := "";
+end;
+
+
+RowName := proc(row) is
+    local parts := row split "|";
+    if size(parts) >= 1 then return parts[1]; fi;
+    return "";
+end;
+
+
+RowType := proc(row) is
+    local parts := row split "|";
+    if size(parts) >= 2 then return parts[2]; fi;
+    return "";
+end;
+
+
+RowKind := proc(row) is
+    local parts := row split "|";
+    if size(parts) >= 3 then return parts[3]; fi;
+    return "none";
+end;
+
+
+RowIndex := proc(row) is
+    local parts := row split "|";
+    if size(parts) >= 4 then return parts[4]; fi;
+    return "0";
+end;
+
+
+SearchInTable := proc(tableText, name) is
+    if tableText == "" then
+        return "";
+    fi;
+
+    local rows := tableText split "\n";
+    local i := 1;
+
+    while i <= size(rows) do
+        if rows[i] <> "" and RowName(rows[i]) == name then
+            return rows[i];
+        fi;
+        i +:= 1;
+    od;
+
+    return "";
+end;
+
+
+FindSymbol := proc(name) is
+    local row := SearchInTable(subroutineSymbols, name);
+
+    if row <> "" then
+        return row;
+    fi;
+
+    return SearchInTable(classSymbols, name);
+end;
+
+
+VarCount := proc(kind) is
+    local count := 0;
+    local rows := "";
+    local i := 1;
+
+    if kind == "static" or kind == "field" then
+        rows := classSymbols split "\n";
+    else
+        rows := subroutineSymbols split "\n";
+    fi;
+
+    while i <= size(rows) do
+        if rows[i] <> "" and RowKind(rows[i]) == kind then
+            count +:= 1;
+        fi;
+        i +:= 1;
+    od;
+
+    return count;
+end;
+
+
+Define := proc(name, typ, kind) is
+    local index := VarCount(kind);
+    local row := name & "|" & typ & "|" & kind & "|" & tostring(index) & "\n";
+
+    if kind == "static" or kind == "field" then
+        classSymbols := classSymbols & row;
+    else
+        subroutineSymbols := subroutineSymbols & row;
+    fi;
+end;
+
+
+KindOf := proc(name) is
+    local row := FindSymbol(name);
+    if row == "" then return "none"; fi;
+    return RowKind(row);
+end;
+
+
+TypeOf := proc(name) is
+    local row := FindSymbol(name);
+    if row == "" then return ""; fi;
+    return RowType(row);
+end;
+
+
+IndexOf := proc(name) is
+    local row := FindSymbol(name);
+    if row == "" then return 0; fi;
+    return tonumber(RowIndex(row));
+end;
+
+
+SegmentOf := proc(kind) is
+    if kind == "static" then
+        return "static";
+    elif kind == "field" then
+        return "this";
+    elif kind == "argument" then
+        return "argument";
+    elif kind == "var" then
+        return "local";
+    else
+        return "constant";
+    fi;
+end;
+
+
+PushVar := proc(name) is
+    local kind := KindOf(name);
+
+    if kind == "none" then
+        print("ERROR: unknown variable " & name);
+        WritePush("constant", 0);
+    else
+        WritePush(SegmentOf(kind), IndexOf(name));
+    fi;
+end;
+
+
+PopVar := proc(name) is
+    local kind := KindOf(name);
+
+    if kind == "none" then
+        print("ERROR: unknown variable " & name);
+        WritePop("temp", 0);
+    else
+        WritePop(SegmentOf(kind), IndexOf(name));
+    fi;
+end;
+
+
+# =====================================
+# Helper checks
+# =====================================
+
+IsClassVarStart := proc(value) is
+    return value == "static" or value == "field";
+end;
+
+
+IsSubroutineStart := proc(value) is
+    return value == "constructor" or value == "function" or value == "method";
+end;
+
+
+IsStatementStart := proc(value) is
+    return value == "let" or value == "if" or value == "while" or
+           value == "do" or value == "return";
+end;
+
+
+IsOp := proc(value) is
+    return value == "+" or value == "-" or value == "*" or value == "/" or
+           value == "&amp;" or value == "|" or value == "&lt;" or
+           value == "&gt;" or value == "=";
+end;
+
+
+IsKeywordConstant := proc(value) is
+    return value == "true" or value == "false" or
+           value == "null" or value == "this";
+end;
+
+
+CompileOp := proc(op) is
+    if op == "+" then
+        WriteArithmetic("add");
+    elif op == "-" then
+        WriteArithmetic("sub");
+    elif op == "*" then
+        WriteCall("Math.multiply", 2);
+    elif op == "/" then
+        WriteCall("Math.divide", 2);
+    elif op == "&amp;" then
+        WriteArithmetic("and");
+    elif op == "|" then
+        WriteArithmetic("or");
+    elif op == "&lt;" then
+        WriteArithmetic("lt");
+    elif op == "&gt;" then
+        WriteArithmetic("gt");
+    elif op == "=" then
+        WriteArithmetic("eq");
+    fi;
+end;
+
+
+AsciiCode := proc(ch) is
+    if ch == " " then return 32;
+    elif ch == "!" then return 33;
+    elif ch == "\"" then return 34;
+    elif ch == "#" then return 35;
+    elif ch == "$" then return 36;
+    elif ch == "%" then return 37;
+    elif ch == "&" then return 38;
+    elif ch == "'" then return 39;
+    elif ch == "(" then return 40;
+    elif ch == ")" then return 41;
+    elif ch == "*" then return 42;
+    elif ch == "+" then return 43;
+    elif ch == "," then return 44;
+    elif ch == "-" then return 45;
+    elif ch == "." then return 46;
+    elif ch == "/" then return 47;
+    elif ch == "0" then return 48;
+    elif ch == "1" then return 49;
+    elif ch == "2" then return 50;
+    elif ch == "3" then return 51;
+    elif ch == "4" then return 52;
+    elif ch == "5" then return 53;
+    elif ch == "6" then return 54;
+    elif ch == "7" then return 55;
+    elif ch == "8" then return 56;
+    elif ch == "9" then return 57;
+    elif ch == ":" then return 58;
+    elif ch == ";" then return 59;
+    elif ch == "<" then return 60;
+    elif ch == "=" then return 61;
+    elif ch == ">" then return 62;
+    elif ch == "?" then return 63;
+    elif ch == "@" then return 64;
+    elif ch == "A" then return 65;
+    elif ch == "B" then return 66;
+    elif ch == "C" then return 67;
+    elif ch == "D" then return 68;
+    elif ch == "E" then return 69;
+    elif ch == "F" then return 70;
+    elif ch == "G" then return 71;
+    elif ch == "H" then return 72;
+    elif ch == "I" then return 73;
+    elif ch == "J" then return 74;
+    elif ch == "K" then return 75;
+    elif ch == "L" then return 76;
+    elif ch == "M" then return 77;
+    elif ch == "N" then return 78;
+    elif ch == "O" then return 79;
+    elif ch == "P" then return 80;
+    elif ch == "Q" then return 81;
+    elif ch == "R" then return 82;
+    elif ch == "S" then return 83;
+    elif ch == "T" then return 84;
+    elif ch == "U" then return 85;
+    elif ch == "V" then return 86;
+    elif ch == "W" then return 87;
+    elif ch == "X" then return 88;
+    elif ch == "Y" then return 89;
+    elif ch == "Z" then return 90;
+    elif ch == "[" then return 91;
+    elif ch == "\\" then return 92;
+    elif ch == "]" then return 93;
+    elif ch == "^" then return 94;
+    elif ch == "_" then return 95;
+    elif ch == "`" then return 96;
+    elif ch == "a" then return 97;
+    elif ch == "b" then return 98;
+    elif ch == "c" then return 99;
+    elif ch == "d" then return 100;
+    elif ch == "e" then return 101;
+    elif ch == "f" then return 102;
+    elif ch == "g" then return 103;
+    elif ch == "h" then return 104;
+    elif ch == "i" then return 105;
+    elif ch == "j" then return 106;
+    elif ch == "k" then return 107;
+    elif ch == "l" then return 108;
+    elif ch == "m" then return 109;
+    elif ch == "n" then return 110;
+    elif ch == "o" then return 111;
+    elif ch == "p" then return 112;
+    elif ch == "q" then return 113;
+    elif ch == "r" then return 114;
+    elif ch == "s" then return 115;
+    elif ch == "t" then return 116;
+    elif ch == "u" then return 117;
+    elif ch == "v" then return 118;
+    elif ch == "w" then return 119;
+    elif ch == "x" then return 120;
+    elif ch == "y" then return 121;
+    elif ch == "z" then return 122;
+    elif ch == "{" then return 123;
+    elif ch == "|" then return 124;
+    elif ch == "}" then return 125;
+    elif ch == "~" then return 126;
+    else return 0;
+    fi;
+end;
+
+
+CompileStringConstant := proc(text) is
+    WritePush("constant", size(text));
+    WriteCall("String.new", 1);
+
+    local i := 1;
+    while i <= size(text) do
+        WritePush("constant", AsciiCode(CharAt(text, i)));
+        WriteCall("String.appendChar", 2);
+        i +:= 1;
+    od;
+end;
+
+
+# =====================================
+# Compilation Engine: JACK grammar -> VM
+# =====================================
+
+CompileExpression := proc() is
+    CompileTerm();
+
+    while IsOp(CurrentValue()) do
+        local op := Eat();
+        CompileTerm();
+        CompileOp(op);
+    od;
+end;
+
+
+CompileExpressionList := proc() is
+    local count := 0;
+
+    if CurrentValue() <> ")" then
+        CompileExpression();
+        count +:= 1;
+
+        while CurrentValue() == "," do
+            Eat();
+            CompileExpression();
+            count +:= 1;
+        od;
+    fi;
+
+    return count;
+end;
+
+
+CompileSubroutineCallFromName := proc(firstName) is
+    local fullName := "";
+    local nArgs := 0;
+
+    if CurrentValue() == "." then
+        Eat();
+        local secondName := Eat();
+
+        if KindOf(firstName) <> "none" then
+            # firstName is an object variable, so this is a method call on that object.
+            PushVar(firstName);
+            fullName := TypeOf(firstName) & "." & secondName;
+            nArgs := 1;
+        else
+            # firstName is a class name, so this is a static function/constructor call.
+            fullName := firstName & "." & secondName;
+            nArgs := 0;
+        fi;
+    else
+        # method call of the current object: subroutineName(...)
+        WritePush("pointer", 0);
+        fullName := className & "." & firstName;
+        nArgs := 1;
+    fi;
+
+    Eat(); # (
+    nArgs := nArgs + CompileExpressionList();
+    Eat(); # )
+
+    WriteCall(fullName, nArgs);
+end;
+
+
+CompileSubroutineCall := proc() is
+    local firstName := Eat();
+    CompileSubroutineCallFromName(firstName);
+end;
+
+
+CompileTerm := proc() is
+    local typ := CurrentType();
+    local value := CurrentValue();
+
+    if typ == "integerConstant" then
+        WritePush("constant", value);
+        Eat();
+
+    elif typ == "stringConstant" then
+        CompileStringConstant(value);
+        Eat();
+
+    elif IsKeywordConstant(value) then
+        if value == "true" then
+            WritePush("constant", 0);
+            WriteArithmetic("not");
+        elif value == "false" or value == "null" then
+            WritePush("constant", 0);
+        elif value == "this" then
+            WritePush("pointer", 0);
+        fi;
+        Eat();
+
+    elif value == "(" then
+        Eat();
+        CompileExpression();
+        Eat(); # )
+
+    elif value == "-" or value == "~" then
+        local unaryOp := Eat();
+        CompileTerm();
+
+        if unaryOp == "-" then
+            WriteArithmetic("neg");
+        else
+            WriteArithmetic("not");
+        fi;
+
+    else
+        # identifier: varName / array / subroutine call
+        local name := Eat();
+
+        if CurrentValue() == "[" then
+            # array access: arr[index]
+            PushVar(name);
+            Eat(); # [
+            CompileExpression();
+            Eat(); # ]
+            WriteArithmetic("add");
+            WritePop("pointer", 1);
+            WritePush("that", 0);
+
+        elif CurrentValue() == "(" or CurrentValue() == "." then
+            CompileSubroutineCallFromName(name);
+
+        else
+            PushVar(name);
+        fi;
+    fi;
+end;
+
+
+CompileLet := proc() is
+    Eat(); # let
+    local varName := Eat();
+    local isArray := false;
+
+    if CurrentValue() == "[" then
+        isArray := true;
+        PushVar(varName);
+        Eat(); # [
+        CompileExpression();
+        Eat(); # ]
+        WriteArithmetic("add");
+    fi;
+
+    Eat(); # =
+    CompileExpression();
+    Eat(); # ;
+
+    if isArray then
+        WritePop("temp", 0);
+        WritePop("pointer", 1);
+        WritePush("temp", 0);
+        WritePop("that", 0);
+    else
+        PopVar(varName);
+    fi;
+end;
+
+
+CompileIf := proc() is
+    local labelTrue := NewLabel("IF_TRUE");
+    local labelFalse := NewLabel("IF_FALSE");
+    local labelEnd := NewLabel("IF_END");
+
+    Eat(); # if
+    Eat(); # (
+    CompileExpression();
+    Eat(); # )
+
+    WriteIf(labelTrue);
+    WriteGoto(labelFalse);
+    WriteLabel(labelTrue);
+
+    Eat(); # {
+    CompileStatements();
+    Eat(); # }
+
+    if CurrentValue() == "else" then
+        WriteGoto(labelEnd);
+        WriteLabel(labelFalse);
+
+        Eat(); # else
+        Eat(); # {
+        CompileStatements();
+        Eat(); # }
+
+        WriteLabel(labelEnd);
+    else
+        WriteLabel(labelFalse);
+    fi;
+end;
+
+
+CompileWhile := proc() is
+    local labelExp := NewLabel("WHILE_EXP");
+    local labelEnd := NewLabel("WHILE_END");
+
+    WriteLabel(labelExp);
+
+    Eat(); # while
+    Eat(); # (
+    CompileExpression();
+    Eat(); # )
+
+    WriteArithmetic("not");
+    WriteIf(labelEnd);
+
+    Eat(); # {
+    CompileStatements();
+    Eat(); # }
+
+    WriteGoto(labelExp);
+    WriteLabel(labelEnd);
+end;
+
+
+CompileDo := proc() is
+    Eat(); # do
+    CompileSubroutineCall();
+    Eat(); # ;
+
+    # do ignores the returned value
+    WritePop("temp", 0);
+end;
+
+
+CompileReturn := proc() is
+    Eat(); # return
+
+    if CurrentValue() <> ";" then
+        CompileExpression();
+    else
+        # void return still must return a dummy value in VM
+        WritePush("constant", 0);
+    fi;
+
+    Eat(); # ;
+    WriteReturn();
+end;
+
+
+CompileStatements := proc() is
+    while IsStatementStart(CurrentValue()) do
+        if CurrentValue() == "let" then
+            CompileLet();
+        elif CurrentValue() == "if" then
+            CompileIf();
+        elif CurrentValue() == "while" then
+            CompileWhile();
+        elif CurrentValue() == "do" then
+            CompileDo();
+        elif CurrentValue() == "return" then
+            CompileReturn();
+        fi;
+    od;
+end;
+
+
+CompileVarDec := proc() is
+    Eat(); # var
+    local typ := Eat();
+    local name := Eat();
+    Define(name, typ, "var");
+
+    while CurrentValue() == "," do
+        Eat();
+        name := Eat();
+        Define(name, typ, "var");
+    od;
+
+    Eat(); # ;
+end;
+
+
+CompileParameterList := proc() is
+    if CurrentValue() <> ")" then
+        local typ := Eat();
+        local name := Eat();
+        Define(name, typ, "argument");
+
+        while CurrentValue() == "," do
+            Eat();
+            typ := Eat();
+            name := Eat();
+            Define(name, typ, "argument");
+        od;
+    fi;
+end;
+
+
+CompileSubroutineBody := proc() is
+    Eat(); # {
+
+    while CurrentValue() == "var" do
+        CompileVarDec();
+    od;
+
+    WriteFunction(className & "." & subroutineName, VarCount("var"));
+
+    if subroutineKind == "constructor" then
+        WritePush("constant", VarCount("field"));
+        WriteCall("Memory.alloc", 1);
+        WritePop("pointer", 0);
+    elif subroutineKind == "method" then
+        WritePush("argument", 0);
+        WritePop("pointer", 0);
+    fi;
+
+    CompileStatements();
+    Eat(); # }
+end;
+
+
+CompileSubroutine := proc() is
+    subroutineKind := Eat(); # constructor/function/method
+    Eat(); # void/type
+    subroutineName := Eat();
+
+    StartSubroutine();
+
+    if subroutineKind == "method" then
+        # argument 0 of every method is this
+        Define("this", className, "argument");
+    fi;
+
+    Eat(); # (
+    CompileParameterList();
+    Eat(); # )
+
+    CompileSubroutineBody();
+end;
+
+
+CompileClassVarDec := proc() is
+    local kind := Eat(); # static/field
+    local typ := Eat();
+    local name := Eat();
+    Define(name, typ, kind);
+
+    while CurrentValue() == "," do
+        Eat();
+        name := Eat();
+        Define(name, typ, kind);
+    od;
+
+    Eat(); # ;
+end;
+
+
+CompileClass := proc() is
+    StartClass();
+    labelCounter := 0;
+
+    Eat(); # class
+    className := Eat();
+    Eat(); # {
+
+    while IsClassVarStart(CurrentValue()) do
+        CompileClassVarDec();
+    od;
+
+    while IsSubroutineStart(CurrentValue()) do
+        CompileSubroutine();
+    od;
+
+    Eat(); # }
+end;
+
+
+CompileFileToVM := proc(tokenPath, vmPath) is
+    LoadTokens(tokenPath);
+
+    vmOutF := io.open(vmPath, "w");
+
+    CompileClass();
+
+    io.close(vmOutF);
+
+    print("Compiled VM: " & vmPath);
+end;
+
+
+# =====================================
+# Main
+# =====================================
+
+print("Enter JACK folder path:");
+local path := io.read();
+
+local files := os.iterate(path);
+
+for fn in files do
+
+    if ".jack" atendof fn then
+
+        local fullJackPath := "";
+        local colonParts := fn split ":";
+
+        # os.iterate may return full paths on Windows.
+        if size(colonParts) > 1 then
+            fullJackPath := fn;
+        else
+            fullJackPath := path & "/" & fn;
+        fi;
+
+        local pathParts := fullJackPath split "/";
+        local shortFn := pathParts[size(pathParts)];
+
+        # remove ".jack"
+        local baseName := strings.sub(shortFn, 1, size(shortFn) - 5);
+
+        local tokenOutputPath := path & "/MyOutput/" & baseName & "T.xml";
+        local vmOutputPath := path & "/MyOutput/" & baseName & ".vm";
+
+        print("fullJackPath = " & fullJackPath);
+        print("tokenOutputPath = " & tokenOutputPath);
+        print("vmOutputPath = " & vmOutputPath);
+
+        TokenizeFile(fullJackPath, tokenOutputPath);
+        CompileFileToVM(tokenOutputPath, vmOutputPath);
+
+    fi;
+
+od;
+
+print("Done!");
